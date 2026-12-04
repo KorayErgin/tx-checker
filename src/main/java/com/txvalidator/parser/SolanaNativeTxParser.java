@@ -52,9 +52,22 @@ public final class SolanaNativeTxParser extends AbstractNativeTxParser {
         boolean success = nativeJson.path("meta").path("err").isNull()
                 || nativeJson.path("meta").path("err").isMissingNode();
 
+        String network = readNetwork(nativeJson);
+        if (network == null) {
+            network = "mainnet";
+        }
+
+        NormalizedTransaction.Builder meta = NormalizedTransaction.builder(Chain.SOLANA, txHash)
+                .network(network)
+                .memo(readMemo(nativeJson))
+                .blockTimeEpochSeconds(readBlockTime(nativeJson))
+                .confirmations(confirmations)
+                .confirmationStatus(status)
+                .success(success);
+
         if (spl != null) {
             String from = firstNonNull(spl.authority, feePayer, spl.source);
-            return NormalizedTransaction.builder(Chain.SOLANA, txHash)
+            return meta
                     .from(from)
                     .to(spl.destination)
                     .value(tokenAmountToDecimal(spl.amount, spl.decimals))
@@ -64,9 +77,6 @@ public final class SolanaNativeTxParser extends AbstractNativeTxParser {
                     .assetType(AssetType.TOKEN)
                     .tokenAddress(spl.mint)
                     .tokenDecimals(spl.decimals)
-                    .confirmations(confirmations)
-                    .confirmationStatus(status)
-                    .success(success)
                     .build();
         }
 
@@ -79,15 +89,12 @@ public final class SolanaNativeTxParser extends AbstractNativeTxParser {
             value = lamportsToSol(nativeTransfer.lamports);
         }
 
-        return NormalizedTransaction.builder(Chain.SOLANA, txHash)
+        return meta
                 .from(from)
                 .to(to)
                 .value(value)
                 .assetSymbol("SOL")
                 .assetType(AssetType.NATIVE)
-                .confirmations(confirmations)
-                .confirmationStatus(status)
-                .success(success)
                 .build();
     }
 

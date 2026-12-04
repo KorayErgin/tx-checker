@@ -3,14 +3,17 @@ package com.txvalidator;
 import com.txvalidator.model.AssetType;
 import com.txvalidator.model.Chain;
 import com.txvalidator.model.ConfirmationStatus;
+import com.txvalidator.model.ConsensusValidationResult;
 import com.txvalidator.model.ExpectedTransaction;
+import com.txvalidator.model.ProviderResponse;
 import com.txvalidator.model.ValidationResult;
+import com.txvalidator.service.MultiProviderValidationService;
 import com.txvalidator.service.TxValidationService;
 
+import java.util.List;
+
 /**
- * Offline demos for native + ERC-20 / SPL checks.
- * Live RPC: construct {@code new TxValidationService(RpcEndpoints.defaults())} and call
- * {@code fetchAndValidate(...)}.
+ * Offline demos for native + ERC-20 / SPL checks and 3/3 provider consensus.
  */
 public final class Demo {
 
@@ -24,6 +27,7 @@ public final class Demo {
         validateSpl(service);
         validateAvalanche(service);
         validateDogecoin(service);
+        validateThreeProviders(service);
     }
 
     private static void validateBitcoin(TxValidationService service) {
@@ -231,6 +235,43 @@ public final class Demo {
                 .build();
 
         print("DOGECOIN", service.validate(expected, nativeJson));
+    }
+
+    private static void validateThreeProviders(TxValidationService service) {
+        String json = """
+                {
+                  "hash": "0xdeposit1",
+                  "from": "0x1111111111111111111111111111111111111111",
+                  "to": "0x2222222222222222222222222222222222222222",
+                  "value": "0xde0b6b3a7640000",
+                  "blockNumber": "0x64",
+                  "status": "0x1",
+                  "_latestBlockNumber": "0x70",
+                  "_chainId": 1,
+                  "_network": "mainnet"
+                }
+                """;
+
+        ExpectedTransaction expected = ExpectedTransaction.securityDeposit(Chain.ETHEREUM, "0xdeposit1")
+                .allowDepositAddress("0x2222222222222222222222222222222222222222")
+                .value("1")
+                .build();
+
+        MultiProviderValidationService multi = service.multiProvider(); // 3/3
+        ConsensusValidationResult consensus = multi.validateAll(expected, List.of(
+                new ProviderResponse("alchemy", json),
+                new ProviderResponse("infura", json),
+                new ProviderResponse("quicknode", json)
+        ));
+
+        System.out.println("=== 3-PROVIDER CONSENSUS ===");
+        System.out.println(consensus.getScore() + " quorumMet=" + consensus.isQuorumMet());
+        consensus.getProviderResults().forEach(r ->
+                System.out.println(" - " + r.getProviderId() + ": " + (r.isOk() ? "OK" : "FAIL")));
+        if (!consensus.getConsensusFailures().isEmpty()) {
+            consensus.getConsensusFailures().forEach(f -> System.out.println(" ! " + f));
+        }
+        System.out.println();
     }
 
     private static void print(String label, ValidationResult result) {

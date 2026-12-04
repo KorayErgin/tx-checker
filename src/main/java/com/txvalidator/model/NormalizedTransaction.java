@@ -18,6 +18,10 @@ public final class NormalizedTransaction {
     /** ERC-20 contract or SPL mint; null for native transfers. */
     private final String tokenAddress;
     private final Integer tokenDecimals;
+    private final Long chainId;
+    private final String network;
+    private final String memo;
+    private final Long blockTimeEpochSeconds;
     private final long confirmations;
     private final ConfirmationStatus confirmationStatus;
     private final boolean success;
@@ -32,6 +36,10 @@ public final class NormalizedTransaction {
         this.assetType = builder.assetType != null ? builder.assetType : AssetType.NATIVE;
         this.tokenAddress = builder.tokenAddress;
         this.tokenDecimals = builder.tokenDecimals;
+        this.chainId = builder.chainId;
+        this.network = builder.network;
+        this.memo = builder.memo;
+        this.blockTimeEpochSeconds = builder.blockTimeEpochSeconds;
         this.confirmations = Math.max(builder.confirmations, 0);
         this.confirmationStatus = builder.confirmationStatus != null
                 ? builder.confirmationStatus
@@ -79,6 +87,22 @@ public final class NormalizedTransaction {
         return tokenDecimals;
     }
 
+    public Long getChainId() {
+        return chainId;
+    }
+
+    public String getNetwork() {
+        return network;
+    }
+
+    public String getMemo() {
+        return memo;
+    }
+
+    public Long getBlockTimeEpochSeconds() {
+        return blockTimeEpochSeconds;
+    }
+
     public long getConfirmations() {
         return confirmations;
     }
@@ -103,6 +127,10 @@ public final class NormalizedTransaction {
                 ", assetType=" + assetType +
                 ", tokenAddress='" + tokenAddress + '\'' +
                 ", tokenDecimals=" + tokenDecimals +
+                ", chainId=" + chainId +
+                ", network='" + network + '\'' +
+                ", memo='" + memo + '\'' +
+                ", blockTimeEpochSeconds=" + blockTimeEpochSeconds +
                 ", confirmations=" + confirmations +
                 ", confirmationStatus=" + confirmationStatus +
                 ", success=" + success +
@@ -119,6 +147,10 @@ public final class NormalizedTransaction {
         private AssetType assetType = AssetType.NATIVE;
         private String tokenAddress;
         private Integer tokenDecimals;
+        private Long chainId;
+        private String network;
+        private String memo;
+        private Long blockTimeEpochSeconds;
         private long confirmations;
         private ConfirmationStatus confirmationStatus;
         private boolean success = true;
@@ -160,6 +192,26 @@ public final class NormalizedTransaction {
 
         public Builder tokenDecimals(Integer tokenDecimals) {
             this.tokenDecimals = tokenDecimals;
+            return this;
+        }
+
+        public Builder chainId(Long chainId) {
+            this.chainId = chainId;
+            return this;
+        }
+
+        public Builder network(String network) {
+            this.network = network;
+            return this;
+        }
+
+        public Builder memo(String memo) {
+            this.memo = memo;
+            return this;
+        }
+
+        public Builder blockTimeEpochSeconds(Long blockTimeEpochSeconds) {
+            this.blockTimeEpochSeconds = blockTimeEpochSeconds;
             return this;
         }
 

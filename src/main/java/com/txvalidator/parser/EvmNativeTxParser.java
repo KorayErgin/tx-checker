@@ -81,8 +81,26 @@ public final class EvmNativeTxParser extends AbstractNativeTxParser {
         ConfirmationStatus confirmationStatus =
                 ConfirmationStatus.fromConfirmations(confirmations, finalizedThreshold);
 
+        Long chainId = readChainId(nativeJson);
+        if (chainId == null) {
+            chainId = chain == Chain.ETHEREUM ? 1L : 43114L;
+        }
+        String network = readNetwork(nativeJson);
+        if (network == null) {
+            network = "mainnet";
+        }
+
+        NormalizedTransaction.Builder builder = NormalizedTransaction.builder(chain, txHash)
+                .chainId(chainId)
+                .network(network)
+                .memo(readMemo(nativeJson))
+                .blockTimeEpochSeconds(readBlockTime(nativeJson))
+                .confirmations(confirmations)
+                .confirmationStatus(confirmationStatus)
+                .success(success);
+
         if (token != null) {
-            return NormalizedTransaction.builder(chain, txHash)
+            return builder
                     .from(token.from())
                     .to(token.to())
                     .value(token.value())
@@ -92,21 +110,15 @@ public final class EvmNativeTxParser extends AbstractNativeTxParser {
                     .assetType(AssetType.TOKEN)
                     .tokenAddress(token.tokenAddress())
                     .tokenDecimals(token.decimals())
-                    .confirmations(confirmations)
-                    .confirmationStatus(confirmationStatus)
-                    .success(success)
                     .build();
         }
 
-        return NormalizedTransaction.builder(chain, txHash)
+        return builder
                 .from(txFrom)
                 .to(txTo)
                 .value(nativeValue)
                 .assetSymbol(nativeSymbol)
                 .assetType(AssetType.NATIVE)
-                .confirmations(confirmations)
-                .confirmationStatus(confirmationStatus)
-                .success(success)
                 .build();
     }
 

@@ -83,6 +83,14 @@ public final class TxValidationService {
         return validator.validate(expected, actual);
     }
 
+    public MultiProviderValidationService multiProvider() {
+        return new MultiProviderValidationService(this);
+    }
+
+    public MultiProviderValidationService multiProvider(int requiredPasses) {
+        return new MultiProviderValidationService(this, requiredPasses, new java.math.BigDecimal("0.00000001"));
+    }
+
     private void requireFetchers() {
         if (fetchers == null) {
             throw new IllegalStateException(

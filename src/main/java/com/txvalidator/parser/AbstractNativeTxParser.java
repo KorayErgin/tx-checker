@@ -50,4 +50,57 @@ abstract class AbstractNativeTxParser implements NativeTxParser {
         }
         return a.equalsIgnoreCase(b);
     }
+
+    protected static Long readChainId(JsonNode nativeJson) {
+        if (nativeJson.hasNonNull("_chainId")) {
+            JsonNode node = nativeJson.get("_chainId");
+            if (node.isNumber()) {
+                return node.asLong();
+            }
+            return hexToLong(node.asText());
+        }
+        if (nativeJson.hasNonNull("chainId")) {
+            JsonNode node = nativeJson.get("chainId");
+            if (node.isNumber()) {
+                return node.asLong();
+            }
+            return hexToLong(node.asText());
+        }
+        return null;
+    }
+
+    protected static String readNetwork(JsonNode nativeJson) {
+        return firstText(nativeJson, "_network", "network");
+    }
+
+    protected static String readMemo(JsonNode nativeJson) {
+        return firstText(nativeJson, "_memo", "memo", "comment");
+    }
+
+    protected static Long readBlockTime(JsonNode nativeJson) {
+        if (nativeJson.hasNonNull("_blockTime")) {
+            return nativeJson.get("_blockTime").asLong();
+        }
+        if (nativeJson.hasNonNull("blockTime")) {
+            JsonNode node = nativeJson.get("blockTime");
+            if (node.isNumber()) {
+                return node.asLong();
+            }
+            return hexToLong(node.asText());
+        }
+        if (nativeJson.hasNonNull("time")) {
+            return nativeJson.get("time").asLong();
+        }
+        return null;
+    }
+
+    private static String firstText(JsonNode node, String... fields) {
+        for (String field : fields) {
+            String value = textOrNull(node, field);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
 }

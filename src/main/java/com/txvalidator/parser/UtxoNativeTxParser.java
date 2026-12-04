@@ -57,12 +57,20 @@ public final class UtxoNativeTxParser extends AbstractNativeTxParser {
         long confirmations = nativeJson.path("confirmations").asLong(0L);
         ConfirmationStatus status = ConfirmationStatus.fromConfirmations(confirmations, finalizedThreshold);
 
+        String network = readNetwork(nativeJson);
+        if (network == null) {
+            network = "mainnet";
+        }
+
         return NormalizedTransaction.builder(chain, txHash)
                 .from(from)
                 .to(toSelection.to)
                 .value(toSelection.value)
                 .assetSymbol(assetSymbol)
                 .assetType(AssetType.NATIVE)
+                .network(network)
+                .memo(readMemo(nativeJson))
+                .blockTimeEpochSeconds(readBlockTime(nativeJson))
                 .confirmations(confirmations)
                 .confirmationStatus(status)
                 .success(true)

@@ -1,70 +1,72 @@
 # tx-checker
 
-Generic multi-chain transaction field checker for **Bitcoin**, **Ethereum**, **Solana**, **Avalanche**, and **Dogecoin**.
+Generic multi-chain transaction field / security checker for **Bitcoin**, **Ethereum**, **Solana**, **Avalanche**, and **Dogecoin**.
 
 Supports:
 - Native transfers (`from` / `to` / `value` / confirmations)
-- **ERC-20** (`transfer` / `transferFrom` calldata + Transfer logs)
-- **SPL** (`transfer` / `transferChecked`, including inner instructions)
-- Optional **JSON-RPC HTTP fetch** layer
+- **ERC-20** / **SPL** token transfers
+- Security policy checks (allowlists, chainId/network, amount `>=`, memo, tx age, address format)
+- **Multi-provider consensus** (e.g. 3/3 node responses must pass)
 
 ## Flow
 
 ```
-RPC fetch (optional) → native JSON → NativeTxParser → NormalizedTransaction
-                                                          ↓
-                              ExpectedTransaction → Validator → ValidationResult
+provider-1 JSON ─┐
+provider-2 JSON ─┼→ each: parse → security validate → OK?
+provider-3 JSON ─┘                    ↓
+                         cross-check critical fields
+                                      ↓
+                              3/3 quorum → proceed
 ```
 
-## Offline validation
+## Single-provider validate
 
 ```java
-TxValidationService service = new TxValidationService();
-
-ExpectedTransaction expected = ExpectedTransaction.builder(Chain.ETHEREUM, "0xabc")
-        .from("0xsender")
-        .to("0xreceiver")
-        .value("1.5")
-        .assetType(AssetType.TOKEN)
-        .tokenAddress("0xTokenContract")
-        .minConfirmations(12)
+ExpectedTransaction expected = ExpectedTransaction.securityDeposit(Chain.ETHEREUM, "0xabc")
+        .allowDepositAddress("0xYourDepositWallet")
+        .allowTokenAddress("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48") // USDC
+        .value("10")
         .build();
 
-ValidationResult result = service.validate(expected, nativeJsonString);
+ValidationResult result = service.validate(expected, nativeJson);
 ```
 
-## Live RPC fetch
+`securityDeposit(...)` enables strict mode: success required, amount `AT_LEAST`, chain defaults for confirmations / chainId / network, address format checks.
+
+## 3/3 provider consensus
 
 ```java
-RpcEndpoints endpoints = RpcEndpoints.defaults()
-        .with(Chain.ETHEREUM, "https://your-eth-rpc")
-        .with(Chain.BITCOIN, "https://your-btc-rpc");
-
-TxValidationService service = new TxValidationService(endpoints);
-
-ValidationResult result = service.fetchAndValidate(
-        ExpectedTransaction.builder(Chain.ETHEREUM, "0xabc")
-                .from("0xsender")
-                .to("0xreceiver")
-                .value("10")
-                .tokenAddress("0xToken")
-                .minConfirmations(12)
-                .build()
+ConsensusValidationResult consensus = service.multiProvider().validateAll(
+        expected,
+        List.of(
+                new ProviderResponse("alchemy", json1),
+                new ProviderResponse("infura", json2),
+                new ProviderResponse("quicknode", json3)
+        )
 );
+
+if (consensus.isQuorumMet()) {
+    // safe to credit — score is 3/3 and critical fields agree
+}
 ```
 
-EVM fetch merges `eth_getTransactionByHash` + receipt logs/status + `eth_blockNumber`.  
-Solana fetch uses `getTransaction` (jsonParsed) + `getSlot`.  
-UTXO fetch uses `getrawtransaction` (verbose).
+Each provider response is validated independently. Quorum requires all required providers to pass **and** agree on `from` / `to` / `value` / `token` / `success` / `chainId|network` / `memo`.
 
-## Token notes
+## Security fields
 
-| Type | Detection | `tokenAddress` | `to` |
-|------|-----------|----------------|------|
-| ERC-20 | `input` selector `a9059cbb` / `23b872dd`, or Transfer logs | contract | recipient |
-| SPL | parsed `transfer` / `transferChecked` with mint/amount | mint | destination token account |
+| Check | How |
+|-------|-----|
+| Deposit address | `to` and/or `allowedDepositAddresses` |
+| Token allowlist | `tokenAddress` / `allowedTokenAddresses` |
+| Amount | `EXACT` or `AT_LEAST` (`>=`) |
+| Network | EVM `chainId`, others `network` |
+| Finality | `minConfirmations` / `minConfirmationStatus` |
+| Success | receipt / meta.err |
+| Memo | optional exact match |
+| Tx age | `maxTxAgeSeconds` + `_blockTime` |
+| Address format | basic chain-specific shape check |
 
-Optional helper fields on native JSON: `_tokenDecimals`, `_tokenSymbol`, `_latestBlockNumber`, `_currentSlot`.
+Helper fields on native JSON: `_chainId`, `_network`, `_memo`, `_blockTime`, `_latestBlockNumber`, `_currentSlot`, `_tokenDecimals`.
 
 ## Run
 
