@@ -1,4 +1,4 @@
-# tx-validator
+# tx-checker
 
 Generic multi-chain transaction field checker for **Bitcoin**, **Ethereum**, **Solana**, **Avalanche**, and **Dogecoin**.
 
