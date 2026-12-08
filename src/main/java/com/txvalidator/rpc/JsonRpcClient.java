@@ -12,6 +12,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -37,7 +38,18 @@ public final class JsonRpcClient {
         this.timeout = Objects.requireNonNull(timeout);
     }
 
+    public JsonNode call(RpcProviderEndpoint endpoint, String method, List<Object> params) {
+        Objects.requireNonNull(endpoint, "endpoint");
+        return call(endpoint.getUrl(), endpoint.resolvedHeaders(), method, params);
+    }
+
+    /** @deprecated prefer {@link #call(RpcProviderEndpoint, String, List)} for auth support */
+    @Deprecated
     public JsonNode call(String endpoint, String method, List<Object> params) {
+        return call(endpoint, Map.of(), method, params);
+    }
+
+    public JsonNode call(String endpoint, Map<String, String> headers, String method, List<Object> params) {
         try {
             ObjectNode body = objectMapper.createObjectNode();
             body.put("jsonrpc", "2.0");
@@ -50,9 +62,19 @@ public final class JsonRpcClient {
                 }
             }
 
-            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(endpoint))
                     .timeout(timeout)
-                    .header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json");
+            if (headers != null) {
+                for (Map.Entry<String, String> header : headers.entrySet()) {
+                    if (header.getKey() != null && !header.getKey().isBlank()
+                            && header.getValue() != null && !header.getValue().isBlank()) {
+                        // X-Auth-Token / Authorization: Basic ... applied here on every RPC call
+                        builder.header(header.getKey(), header.getValue());
+                    }
+                }
+            }
+            HttpRequest request = builder
                     .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
                     .build();
 

@@ -69,6 +69,17 @@ public final class TxValidationService {
     }
 
     /**
+     * Fetches the tx from every YAML-configured provider for the chain.
+     * Pass the result into {@code multiProvider().validateAll(...)} for settlement.
+     */
+    public java.util.List<com.txvalidator.model.ProviderResponse> fetchAllProviderResponses(
+            ExpectedTransaction expected
+    ) {
+        requireFetchers();
+        return fetchers.fetchAllProviders(expected.getChain(), expected.getTxHash());
+    }
+
+    /**
      * Single-payload policy check for <b>non-custody</b> / unit exploration.
      * Rejects {@code strictSecurity} policies — those require {@code multiProvider().validateAll}.
      */

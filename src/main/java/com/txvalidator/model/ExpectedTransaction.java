@@ -74,18 +74,32 @@ public final class ExpectedTransaction {
      * and deposit target; TOKEN also requires token allowlist / tokenAddress.
      */
     public static Builder securityDeposit(Chain chain, String txHash) {
+        return securityDeposit(chain, txHash, com.txvalidator.rpc.ChainRpcPolicy.builtin(chain));
+    }
+
+    /**
+     * Deposit defaults using YAML / {@link com.txvalidator.rpc.RpcConfig} chain policy
+     * ({@code minConfirmations}, network, status, …).
+     */
+    public static Builder securityDeposit(Chain chain, String txHash, com.txvalidator.rpc.RpcConfig rpcConfig) {
+        Objects.requireNonNull(rpcConfig, "rpcConfig");
+        return securityDeposit(chain, txHash, rpcConfig.policy(chain));
+    }
+
+    public static Builder securityDeposit(Chain chain, String txHash, com.txvalidator.rpc.ChainRpcPolicy policy) {
+        Objects.requireNonNull(policy, "policy");
         Builder b = builder(chain, txHash)
                 .strictSecurity(true)
                 .requireAddressFormat(true)
                 .expectSuccess(true)
                 .amountMatchMode(AmountMatchMode.AT_LEAST)
-                .minConfirmationStatus(ChainSecurityDefaults.minConfirmationStatus(chain))
-                .chainId(ChainSecurityDefaults.mainnetChainId(chain))
-                .network(ChainSecurityDefaults.mainnetNetwork(chain))
-                .maxTxAgeSeconds(ChainSecurityDefaults.maxTxAgeSeconds());
-        // Solana finality is confirmationStatus (finalized); do not require invented slot counts.
-        if (chain != Chain.SOLANA) {
-            b.minConfirmations(ChainSecurityDefaults.minConfirmations(chain));
+                .minConfirmationStatus(policy.getMinConfirmationStatus())
+                .chainId(policy.getChainId())
+                .network(policy.getNetwork())
+                .maxTxAgeSeconds(policy.getMaxTxAgeSeconds());
+        Long minConf = policy.getMinConfirmations();
+        if (minConf != null) {
+            b.minConfirmations(minConf);
         }
         return b;
     }

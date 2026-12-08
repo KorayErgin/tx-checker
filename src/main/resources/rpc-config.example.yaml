@@ -1,0 +1,76 @@
+# Copy to rpc-config.yaml and override via env: ${VAR} or ${VAR:default}
+chains:
+  ethereum:
+    network: mainnet
+    minConfirmations: 12
+    minConfirmationStatus: FINALIZED
+    chainId: 1
+    # maxTxAgeSeconds: 604800
+    providers:
+      - id: alchemy
+        url: https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY:demo}
+        auth:
+          type: none
+      - id: quicknode
+        url: https://your-endpoint.quiknode.pro/${QN_PATH:demo}/
+        auth:
+          # request header → X-Auth-Token: <value>
+          xAuthToken: ${QN_X_AUTH_TOKEN:replace-me}
+      - id: self-hosted
+        url: https://eth-rpc.internal.example
+        auth:
+          # request header → Authorization: Basic base64(user:pass)
+          basicAuth:
+            username: ${ETH_RPC_USER:rpc}
+            password: ${ETH_RPC_PASS:secret}
+
+  avalanche:
+    network: mainnet
+    minConfirmations: 3
+    minConfirmationStatus: CONFIRMED
+    chainId: 43114
+    providers:
+      - id: avax-public
+        url: https://api.avax.network/ext/bc/C/rpc
+        auth:
+          type: none
+
+  solana:
+    network: mainnet
+    # optional numeric floor; default relies on confirmationStatus=FINALIZED
+    # minConfirmations: 32
+    minConfirmationStatus: FINALIZED
+    providers:
+      - id: helius
+        url: https://mainnet.helius-rpc.com/?api-key=${HELIUS_API_KEY:demo}
+        auth:
+          type: none
+      - id: custom-gateway
+        url: https://sol-gateway.example/rpc
+        auth:
+          type: bearer
+          token: ${SOL_BEARER_TOKEN:replace-me}
+        headers:
+          X-Tenant: custody
+
+  bitcoin:
+    network: mainnet
+    minConfirmations: 6
+    minConfirmationStatus: CONFIRMED
+    url: https://btc-rpc.internal.example
+    auth:
+      basicAuth:
+        username: ${BTC_RPC_USER:rpc}
+        password: ${BTC_RPC_PASS:secret}
+
+  dogecoin:
+    network: mainnet
+    minConfirmations: 40
+    minConfirmationStatus: CONFIRMED
+    providers:
+      - id: doge-node
+        url: https://doge-rpc.internal.example
+        auth:
+          type: header
+          header: X-Auth-Token
+          value: ${DOGE_X_AUTH_TOKEN:replace-me}

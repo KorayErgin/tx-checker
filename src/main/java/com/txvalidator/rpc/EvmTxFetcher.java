@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.txvalidator.model.Chain;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Fetches ETH / AVAX tx + receipt + latest block + chainId, merged for EvmNativeTxParser.
@@ -13,25 +14,28 @@ public final class EvmTxFetcher implements ChainTxFetcher {
 
     private final Chain chain;
     private final JsonRpcClient client;
-    private final String endpoint;
+    private final RpcProviderEndpoint endpoint;
 
-    public EvmTxFetcher(Chain chain, JsonRpcClient client, String endpoint) {
-        this(chain, client, endpoint, null);
+    public EvmTxFetcher(Chain chain, JsonRpcClient client, String endpointUrl) {
+        this(chain, client, RpcProviderEndpoint.of("default", endpointUrl));
     }
 
-    public EvmTxFetcher(Chain chain, JsonRpcClient client, String endpoint, Integer ignoredTokenDecimalsOverride) {
+    public EvmTxFetcher(Chain chain, JsonRpcClient client, RpcProviderEndpoint endpoint) {
         if (chain != Chain.ETHEREUM && chain != Chain.AVALANCHE) {
             throw new IllegalArgumentException("EvmTxFetcher only supports ETHEREUM/AVALANCHE");
         }
         this.chain = chain;
         this.client = client;
-        this.endpoint = endpoint;
-        // Token decimals must come from ExpectedTransaction registry — never from RPC override.
+        this.endpoint = Objects.requireNonNull(endpoint, "endpoint");
     }
 
     @Override
     public Chain chain() {
         return chain;
+    }
+
+    public String providerId() {
+        return endpoint.getId();
     }
 
     @Override
@@ -67,10 +71,14 @@ public final class EvmTxFetcher implements ChainTxFetcher {
                     ? Long.parseLong(hex.substring(2), 16)
                     : Long.parseLong(hex);
             merged.put("_chainId", chainId);
-            String network = RpcNetwork.fromEvmChainId(chain, chainId);
+            String network = endpoint.getNetwork() != null && !endpoint.getNetwork().isBlank()
+                    ? endpoint.getNetwork()
+                    : RpcNetwork.fromEvmChainId(chain, chainId);
             if (network != null) {
                 merged.put("_network", network);
             }
+        } else if (endpoint.getNetwork() != null && !endpoint.getNetwork().isBlank()) {
+            merged.put("_network", endpoint.getNetwork());
         }
 
         String blockNumber = merged.hasNonNull("blockNumber") ? merged.get("blockNumber").asText() : null;

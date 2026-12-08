@@ -6,30 +6,38 @@ import com.txvalidator.model.Chain;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Solana {@code getTransaction} (jsonParsed) + slot + signature status.
- * Network comes from config/endpoint inference — never hardcoded mainnet.
  */
 public final class SolanaTxFetcher implements ChainTxFetcher {
 
     private final JsonRpcClient client;
-    private final String endpoint;
-    private final String network;
+    private final RpcProviderEndpoint endpoint;
 
-    public SolanaTxFetcher(JsonRpcClient client, String endpoint) {
-        this(client, endpoint, RpcNetwork.inferFromEndpoint(endpoint));
+    public SolanaTxFetcher(JsonRpcClient client, String endpointUrl) {
+        this(client, RpcProviderEndpoint.of("default", endpointUrl, RpcNetwork.inferFromEndpoint(endpointUrl), null));
     }
 
-    public SolanaTxFetcher(JsonRpcClient client, String endpoint, String network) {
-        this.client = client;
-        this.endpoint = endpoint;
-        this.network = network;
+    public SolanaTxFetcher(JsonRpcClient client, RpcProviderEndpoint endpoint) {
+        this.client = Objects.requireNonNull(client);
+        this.endpoint = Objects.requireNonNull(endpoint);
+        if (this.endpoint.getNetwork() == null || this.endpoint.getNetwork().isBlank()) {
+            String inferred = RpcNetwork.inferFromEndpoint(this.endpoint.getUrl());
+            if (inferred != null) {
+                this.endpoint.setNetwork(inferred);
+            }
+        }
     }
 
     @Override
     public Chain chain() {
         return Chain.SOLANA;
+    }
+
+    public String providerId() {
+        return endpoint.getId();
     }
 
     @Override
@@ -46,8 +54,8 @@ public final class SolanaTxFetcher implements ChainTxFetcher {
 
         ObjectNode merged = (ObjectNode) tx.deepCopy();
         merged.put("signature", txHash);
-        if (network != null && !network.isBlank()) {
-            merged.put("_network", network);
+        if (endpoint.getNetwork() != null && !endpoint.getNetwork().isBlank()) {
+            merged.put("_network", endpoint.getNetwork());
         }
 
         if (tx.has("blockTime") && !tx.get("blockTime").isNull()) {
@@ -59,7 +67,6 @@ public final class SolanaTxFetcher implements ChainTxFetcher {
             merged.put("_currentSlot", slot.asLong());
         }
 
-        // Prefer real confirmationStatus from getSignatureStatuses — do not invent "finalized".
         JsonNode statuses = client.call(
                 endpoint,
                 "getSignatureStatuses",
