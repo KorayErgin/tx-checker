@@ -7,27 +7,26 @@ import com.txvalidator.model.Chain;
 import java.util.List;
 
 /**
- * Fetches ETH / AVAX tx + receipt + latest block, merged for {@link com.txvalidator.parser.EvmNativeTxParser}.
+ * Fetches ETH / AVAX tx + receipt + latest block + chainId, merged for EvmNativeTxParser.
  */
 public final class EvmTxFetcher implements ChainTxFetcher {
 
     private final Chain chain;
     private final JsonRpcClient client;
     private final String endpoint;
-    private final Integer tokenDecimalsOverride;
 
     public EvmTxFetcher(Chain chain, JsonRpcClient client, String endpoint) {
         this(chain, client, endpoint, null);
     }
 
-    public EvmTxFetcher(Chain chain, JsonRpcClient client, String endpoint, Integer tokenDecimalsOverride) {
+    public EvmTxFetcher(Chain chain, JsonRpcClient client, String endpoint, Integer ignoredTokenDecimalsOverride) {
         if (chain != Chain.ETHEREUM && chain != Chain.AVALANCHE) {
             throw new IllegalArgumentException("EvmTxFetcher only supports ETHEREUM/AVALANCHE");
         }
         this.chain = chain;
         this.client = client;
         this.endpoint = endpoint;
-        this.tokenDecimalsOverride = tokenDecimalsOverride;
+        // Token decimals must come from ExpectedTransaction registry — never from RPC override.
     }
 
     @Override
@@ -60,9 +59,32 @@ public final class EvmTxFetcher implements ChainTxFetcher {
         if (latest != null && !latest.isNull()) {
             merged.put("_latestBlockNumber", latest.asText());
         }
-        if (tokenDecimalsOverride != null) {
-            merged.put("_tokenDecimals", tokenDecimalsOverride);
+
+        JsonNode chainIdNode = client.call(endpoint, "eth_chainId", List.of());
+        if (chainIdNode != null && !chainIdNode.isNull()) {
+            String hex = chainIdNode.asText();
+            long chainId = hex.startsWith("0x") || hex.startsWith("0X")
+                    ? Long.parseLong(hex.substring(2), 16)
+                    : Long.parseLong(hex);
+            merged.put("_chainId", chainId);
+            String network = RpcNetwork.fromEvmChainId(chain, chainId);
+            if (network != null) {
+                merged.put("_network", network);
+            }
         }
+
+        String blockNumber = merged.hasNonNull("blockNumber") ? merged.get("blockNumber").asText() : null;
+        if (blockNumber != null) {
+            JsonNode block = client.call(endpoint, "eth_getBlockByNumber", List.of(blockNumber, false));
+            if (block != null && !block.isNull() && block.hasNonNull("timestamp")) {
+                String tsHex = block.get("timestamp").asText();
+                long ts = tsHex.startsWith("0x") || tsHex.startsWith("0X")
+                        ? Long.parseLong(tsHex.substring(2), 16)
+                        : Long.parseLong(tsHex);
+                merged.put("_blockTime", ts);
+            }
+        }
+
         return merged;
     }
 }

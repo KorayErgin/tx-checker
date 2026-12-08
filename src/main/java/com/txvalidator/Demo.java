@@ -13,7 +13,7 @@ import com.txvalidator.service.TxValidationService;
 import java.util.List;
 
 /**
- * Offline demos for native + ERC-20 / SPL checks and 3/3 provider consensus.
+ * Offline demos for native + ERC-20 / SPL checks and majority (2/3) provider consensus.
  */
 public final class Demo {
 
@@ -238,6 +238,7 @@ public final class Demo {
     }
 
     private static void validateThreeProviders(TxValidationService service) {
+        long now = System.currentTimeMillis() / 1000L;
         String json = """
                 {
                   "hash": "0xdeposit1",
@@ -248,28 +249,36 @@ public final class Demo {
                   "status": "0x1",
                   "_latestBlockNumber": "0x70",
                   "_chainId": 1,
-                  "_network": "mainnet"
+                  "_network": "mainnet",
+                  "_blockTime": %d
                 }
-                """;
+                """.formatted(now);
 
         ExpectedTransaction expected = ExpectedTransaction.securityDeposit(Chain.ETHEREUM, "0xdeposit1")
+                .assetType(AssetType.NATIVE)
                 .allowDepositAddress("0x2222222222222222222222222222222222222222")
                 .value("1")
                 .build();
 
-        MultiProviderValidationService multi = service.multiProvider(); // 3/3
+        MultiProviderValidationService multi = service.multiProvider();
         ConsensusValidationResult consensus = multi.validateAll(expected, List.of(
                 new ProviderResponse("alchemy", json),
                 new ProviderResponse("infura", json),
                 new ProviderResponse("quicknode", json)
         ));
 
-        System.out.println("=== 3-PROVIDER CONSENSUS ===");
-        System.out.println(consensus.getScore() + " quorumMet=" + consensus.isQuorumMet());
+        System.out.println("=== PROVIDER MAJORITY CONSENSUS ===");
+        System.out.println(consensus.getScore()
+                + " required>=" + consensus.getRequiredPasses()
+                + " quorumMet=" + consensus.isQuorumMet());
         consensus.getProviderResults().forEach(r ->
                 System.out.println(" - " + r.getProviderId() + ": " + (r.isOk() ? "OK" : "FAIL")));
         if (!consensus.getConsensusFailures().isEmpty()) {
             consensus.getConsensusFailures().forEach(f -> System.out.println(" ! " + f));
+        }
+        if (consensus.hasAuditFindings()) {
+            System.out.println("audit:");
+            consensus.getAuditEvents().forEach(e -> System.out.println("  " + e.toAuditLogLine()));
         }
         System.out.println();
     }

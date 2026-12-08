@@ -15,5 +15,9 @@ public interface NativeTxParser {
      * @param nativeJson raw node from the chain's typical get-tx API response
      *                   (already the "result" object when wrapped in JSON-RPC)
      */
-    NormalizedTransaction parse(JsonNode nativeJson);
+    default NormalizedTransaction parse(JsonNode nativeJson) {
+        return parse(nativeJson, ParseContext.empty());
+    }
+
+    NormalizedTransaction parse(JsonNode nativeJson, ParseContext context);
 }

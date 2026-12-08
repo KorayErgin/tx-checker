@@ -7,10 +7,10 @@ public final class ChainSecurityDefaults {
 
     public static long minConfirmations(Chain chain) {
         return switch (chain) {
-            case BITCOIN -> 3;
+            case BITCOIN -> 6;
             case DOGECOIN -> 40;
             case ETHEREUM -> 12;
-            case AVALANCHE -> 1;
+            case AVALANCHE -> 3;
             case SOLANA -> 32;
         };
     }
@@ -18,7 +18,8 @@ public final class ChainSecurityDefaults {
     public static ConfirmationStatus minConfirmationStatus(Chain chain) {
         return switch (chain) {
             case SOLANA -> ConfirmationStatus.FINALIZED;
-            case BITCOIN, DOGECOIN, ETHEREUM, AVALANCHE -> ConfirmationStatus.CONFIRMED;
+            case ETHEREUM -> ConfirmationStatus.FINALIZED;
+            case BITCOIN, DOGECOIN, AVALANCHE -> ConfirmationStatus.CONFIRMED;
         };
     }
 
@@ -34,5 +35,10 @@ public final class ChainSecurityDefaults {
         return switch (chain) {
             case BITCOIN, DOGECOIN, SOLANA, ETHEREUM, AVALANCHE -> "mainnet";
         };
+    }
+
+    /** Default max age for inbound deposit acceptance (7 days). */
+    public static long maxTxAgeSeconds() {
+        return 7L * 24 * 60 * 60;
     }
 }

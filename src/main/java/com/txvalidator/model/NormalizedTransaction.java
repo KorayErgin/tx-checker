@@ -12,6 +12,8 @@ public final class NormalizedTransaction {
     private final String txHash;
     private final String from;
     private final String to;
+    /** Wallet owner when {@code to} is an SPL ATA (or equivalent). */
+    private final String ownerAddress;
     private final BigDecimal value;
     private final String assetSymbol;
     private final AssetType assetType;
@@ -31,6 +33,7 @@ public final class NormalizedTransaction {
         this.txHash = Objects.requireNonNull(builder.txHash, "txHash");
         this.from = builder.from;
         this.to = builder.to;
+        this.ownerAddress = builder.ownerAddress;
         this.value = builder.value != null ? builder.value : BigDecimal.ZERO;
         this.assetSymbol = builder.assetSymbol;
         this.assetType = builder.assetType != null ? builder.assetType : AssetType.NATIVE;
@@ -65,6 +68,10 @@ public final class NormalizedTransaction {
 
     public String getTo() {
         return to;
+    }
+
+    public String getOwnerAddress() {
+        return ownerAddress;
     }
 
     public BigDecimal getValue() {
@@ -122,6 +129,7 @@ public final class NormalizedTransaction {
                 ", txHash='" + txHash + '\'' +
                 ", from='" + from + '\'' +
                 ", to='" + to + '\'' +
+                ", ownerAddress='" + ownerAddress + '\'' +
                 ", value=" + value +
                 ", assetSymbol='" + assetSymbol + '\'' +
                 ", assetType=" + assetType +
@@ -142,6 +150,7 @@ public final class NormalizedTransaction {
         private final String txHash;
         private String from;
         private String to;
+        private String ownerAddress;
         private BigDecimal value;
         private String assetSymbol;
         private AssetType assetType = AssetType.NATIVE;
@@ -167,6 +176,11 @@ public final class NormalizedTransaction {
 
         public Builder to(String to) {
             this.to = to;
+            return this;
+        }
+
+        public Builder ownerAddress(String ownerAddress) {
+            this.ownerAddress = ownerAddress;
             return this;
         }
 

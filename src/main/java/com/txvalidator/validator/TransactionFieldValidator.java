@@ -85,15 +85,24 @@ public final class TransactionFieldValidator {
             failures.add("from: expected=" + expected.getFrom() + ", actual=" + actual.getFrom());
         }
 
-        if (expected.getTo() != null
-                && !addressEquals(expected.getChain(), expected.getTo(), actual.getTo())) {
-            failures.add("to: expected=" + expected.getTo() + ", actual=" + actual.getTo());
+        if (expected.getTo() != null) {
+            boolean toMatch = addressEquals(expected.getChain(), expected.getTo(), actual.getTo());
+            boolean ownerMatch = addressEquals(expected.getChain(), expected.getTo(), actual.getOwnerAddress());
+            if (!toMatch && !ownerMatch) {
+                failures.add("to: expected=" + expected.getTo()
+                        + ", actual=" + actual.getTo()
+                        + ", owner=" + actual.getOwnerAddress());
+            }
         }
 
         if (!expected.getAllowedDepositAddresses().isEmpty()) {
-            if (actual.getTo() == null
-                    || !containsAddress(expected.getChain(), expected.getAllowedDepositAddresses(), actual.getTo())) {
+            boolean toOk = actual.getTo() != null
+                    && containsAddress(expected.getChain(), expected.getAllowedDepositAddresses(), actual.getTo());
+            boolean ownerOk = actual.getOwnerAddress() != null
+                    && containsAddress(expected.getChain(), expected.getAllowedDepositAddresses(), actual.getOwnerAddress());
+            if (!toOk && !ownerOk) {
                 failures.add("depositAddress: actual to=" + actual.getTo()
+                        + " owner=" + actual.getOwnerAddress()
                         + " not in allowlist=" + expected.getAllowedDepositAddresses());
             }
         }

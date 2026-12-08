@@ -11,21 +11,7 @@ import java.math.BigDecimal;
 
 /**
  * Parses Ethereum / Avalanche C-Chain native and ERC-20 transfer responses.
- *
- * <pre>
- * {
- *   "hash": "0x...",
- *   "from": "0x...",
- *   "to": "0x...",          // recipient OR token contract
- *   "value": "0x0",
- *   "input": "0xa9059cbb...",
- *   "blockNumber": "0x10d4f",
- *   "status": "0x1",
- *   "logs": [ ... ],         // optional receipt logs
- *   "_latestBlockNumber": "0x10d55",
- *   "_tokenDecimals": 6      // optional; default 18
- * }
- * </pre>
+ * Custody mode: no chainId/network defaults; receipt status required; Transfer logs preferred.
  */
 public final class EvmNativeTxParser extends AbstractNativeTxParser {
 
@@ -47,7 +33,7 @@ public final class EvmNativeTxParser extends AbstractNativeTxParser {
     }
 
     public static EvmNativeTxParser avalanche() {
-        return new EvmNativeTxParser(Chain.AVALANCHE, "AVAX", 1);
+        return new EvmNativeTxParser(Chain.AVALANCHE, "AVAX", 3);
     }
 
     @Override
@@ -56,7 +42,9 @@ public final class EvmNativeTxParser extends AbstractNativeTxParser {
     }
 
     @Override
-    public NormalizedTransaction parse(JsonNode nativeJson) {
+    public NormalizedTransaction parse(JsonNode nativeJson, ParseContext context) {
+        ParseContext ctx = context != null ? context : ParseContext.empty();
+
         String txHash = firstNonNull(
                 textOrNull(nativeJson, "hash"),
                 textOrNull(nativeJson, "transactionHash")
@@ -64,30 +52,80 @@ public final class EvmNativeTxParser extends AbstractNativeTxParser {
         if (txHash == null) {
             throw new IllegalArgumentException(chain + " response missing hash");
         }
+        if (ctx.getExpectedTxHash() != null && !txHash.equalsIgnoreCase(ctx.getExpectedTxHash())) {
+            throw new IllegalArgumentException(chain + " hash mismatch: " + txHash);
+        }
 
-        int tokenDecimals = nativeJson.path("_tokenDecimals").asInt(18);
+        Long chainId = readChainId(nativeJson);
+        String network = readNetwork(nativeJson);
+        if (ctx.isCustodyMode()) {
+            if (chainId == null) {
+                throw new IllegalArgumentException(chain + " custody parse requires chainId/_chainId");
+            }
+            if (network == null || network.isBlank()) {
+                throw new IllegalArgumentException(chain + " custody parse requires network/_network");
+            }
+        }
+
+        int tokenDecimals;
+        if (ctx.isCustodyMode() && ctx.getExpectedAssetType() == AssetType.TOKEN) {
+            if (ctx.getTokenDecimals() == null) {
+                throw new IllegalArgumentException(chain + " TOKEN custody requires trusted tokenDecimals registry");
+            }
+            tokenDecimals = ctx.getTokenDecimals();
+            // Provider-supplied _tokenDecimals is ignored in custody (cannot rescale credit).
+        } else {
+            tokenDecimals = ctx.getTokenDecimals() != null
+                    ? ctx.getTokenDecimals()
+                    : (nativeJson.has("_tokenDecimals") ? nativeJson.path("_tokenDecimals").asInt(18) : 18);
+        }
+
         String txFrom = textOrNull(nativeJson, "from");
         String txTo = textOrNull(nativeJson, "to");
         String input = textOrNull(nativeJson, "input");
         BigDecimal nativeValue = weiOrHexToEther(textOrNull(nativeJson, "value"), 18);
 
-        Erc20Decoder.TokenTransfer token = Erc20Decoder.decodeFromInput(txTo, txFrom, input, tokenDecimals);
-        if (token == null) {
-            token = Erc20Decoder.decodeFromLogs(nativeJson.path("logs"), txFrom, tokenDecimals);
-        }
-
+        boolean success = resolveSuccess(nativeJson, ctx.isCustodyMode());
         long confirmations = computeConfirmations(nativeJson);
-        boolean success = resolveSuccess(nativeJson);
         ConfirmationStatus confirmationStatus =
                 ConfirmationStatus.fromConfirmations(confirmations, finalizedThreshold);
 
-        Long chainId = readChainId(nativeJson);
-        if (chainId == null) {
-            chainId = chain == Chain.ETHEREUM ? 1L : 43114L;
-        }
-        String network = readNetwork(nativeJson);
-        if (network == null) {
-            network = "mainnet";
+        Erc20Decoder.TokenTransfer token;
+        if (ctx.getExpectedAssetType() == AssetType.NATIVE) {
+            // Native intent: never reinterpret as ERC-20 even if Transfer logs exist (router/bundled txs).
+            token = null;
+        } else if (ctx.getExpectedAssetType() == AssetType.TOKEN) {
+            token = Erc20Decoder.decodeFromLogs(
+                    nativeJson.path("logs"),
+                    txFrom,
+                    tokenDecimals,
+                    ctx.getExpectedToken(),
+                    ctx.getTokenAllowlist(),
+                    ctx.getExpectedTo(),
+                    ctx.getDepositAllowlist(),
+                    ctx.isCustodyMode()
+            );
+            if (token == null && ctx.isCustodyMode()) {
+                throw new IllegalArgumentException(chain + " TOKEN custody requires Transfer log match");
+            }
+            if (token == null) {
+                token = Erc20Decoder.decodeFromInput(txTo, txFrom, input, tokenDecimals);
+            }
+        } else {
+            // Unspecified asset: prefer logs, else calldata
+            token = Erc20Decoder.decodeFromLogs(
+                    nativeJson.path("logs"),
+                    txFrom,
+                    tokenDecimals,
+                    ctx.getExpectedToken(),
+                    ctx.getTokenAllowlist(),
+                    ctx.getExpectedTo(),
+                    ctx.getDepositAllowlist(),
+                    ctx.isCustodyMode()
+            );
+            if (token == null) {
+                token = Erc20Decoder.decodeFromInput(txTo, txFrom, input, tokenDecimals);
+            }
         }
 
         NormalizedTransaction.Builder builder = NormalizedTransaction.builder(chain, txHash)
@@ -134,12 +172,15 @@ public final class EvmNativeTxParser extends AbstractNativeTxParser {
         return 0;
     }
 
-    private static boolean resolveSuccess(JsonNode nativeJson) {
-        if (nativeJson.has("status") && !nativeJson.get("status").isNull()) {
-            String status = nativeJson.get("status").asText();
-            return "0x1".equalsIgnoreCase(status) || "1".equals(status) || "true".equalsIgnoreCase(status);
+    private static boolean resolveSuccess(JsonNode nativeJson, boolean custodyMode) {
+        if (!nativeJson.has("status") || nativeJson.get("status").isNull()) {
+            if (custodyMode) {
+                throw new IllegalArgumentException("EVM custody parse requires receipt status");
+            }
+            return false;
         }
-        return true;
+        String status = nativeJson.get("status").asText();
+        return "0x1".equalsIgnoreCase(status) || "1".equals(status) || "true".equalsIgnoreCase(status);
     }
 
     private static String firstNonNull(String... values) {

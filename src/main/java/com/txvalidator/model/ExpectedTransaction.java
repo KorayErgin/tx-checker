@@ -24,6 +24,8 @@ public final class ExpectedTransaction {
     private final AssetType assetType;
     private final String tokenAddress;
     private final Set<String> allowedTokenAddresses;
+    /** Trusted registry decimals for TOKEN; never taken from provider JSON in custody. */
+    private final Integer tokenDecimals;
     private final Long chainId;
     private final String network;
     private final String memo;
@@ -47,6 +49,7 @@ public final class ExpectedTransaction {
         this.assetType = builder.assetType;
         this.tokenAddress = builder.tokenAddress;
         this.allowedTokenAddresses = immutable(builder.allowedTokenAddresses);
+        this.tokenDecimals = builder.tokenDecimals;
         this.chainId = builder.chainId;
         this.network = builder.network;
         this.memo = builder.memo;
@@ -66,16 +69,25 @@ public final class ExpectedTransaction {
      * Deposit-oriented defaults: success required, amount {@code >=}, confirmations by chain,
      * address format + strict required fields.
      */
+    /**
+     * Deposit-oriented defaults. Caller <b>must</b> set {@link Builder#assetType(AssetType)}
+     * and deposit target; TOKEN also requires token allowlist / tokenAddress.
+     */
     public static Builder securityDeposit(Chain chain, String txHash) {
-        return builder(chain, txHash)
+        Builder b = builder(chain, txHash)
                 .strictSecurity(true)
                 .requireAddressFormat(true)
                 .expectSuccess(true)
                 .amountMatchMode(AmountMatchMode.AT_LEAST)
-                .minConfirmations(ChainSecurityDefaults.minConfirmations(chain))
                 .minConfirmationStatus(ChainSecurityDefaults.minConfirmationStatus(chain))
                 .chainId(ChainSecurityDefaults.mainnetChainId(chain))
-                .network(ChainSecurityDefaults.mainnetNetwork(chain));
+                .network(ChainSecurityDefaults.mainnetNetwork(chain))
+                .maxTxAgeSeconds(ChainSecurityDefaults.maxTxAgeSeconds());
+        // Solana finality is confirmationStatus (finalized); do not require invented slot counts.
+        if (chain != Chain.SOLANA) {
+            b.minConfirmations(ChainSecurityDefaults.minConfirmations(chain));
+        }
+        return b;
     }
 
     public Chain getChain() {
@@ -116,6 +128,10 @@ public final class ExpectedTransaction {
 
     public Set<String> getAllowedTokenAddresses() {
         return allowedTokenAddresses;
+    }
+
+    public Integer getTokenDecimals() {
+        return tokenDecimals;
     }
 
     public Long getChainId() {
@@ -172,6 +188,7 @@ public final class ExpectedTransaction {
         private AssetType assetType;
         private String tokenAddress;
         private Set<String> allowedTokenAddresses = new LinkedHashSet<>();
+        private Integer tokenDecimals;
         private Long chainId;
         private String network;
         private String memo;
@@ -242,6 +259,12 @@ public final class ExpectedTransaction {
             return this;
         }
 
+        /** Trusted decimals from your token registry (required for TOKEN custody). */
+        public Builder tokenDecimals(int tokenDecimals) {
+            this.tokenDecimals = tokenDecimals;
+            return this;
+        }
+
         public Builder chainId(Long chainId) {
             this.chainId = chainId;
             return this;
@@ -288,6 +311,28 @@ public final class ExpectedTransaction {
         }
 
         public ExpectedTransaction build() {
+            if (strictSecurity) {
+                if (assetType == null) {
+                    throw new IllegalStateException("strictSecurity requires assetType (NATIVE or TOKEN)");
+                }
+                if (assetType == AssetType.TOKEN
+                        && tokenAddress == null
+                        && allowedTokenAddresses.isEmpty()) {
+                    throw new IllegalStateException("strictSecurity TOKEN requires tokenAddress or allowlist");
+                }
+                if (assetType == AssetType.TOKEN && tokenDecimals == null) {
+                    throw new IllegalStateException("strictSecurity TOKEN requires trusted tokenDecimals from registry");
+                }
+                if (to == null && allowedDepositAddresses.isEmpty()) {
+                    throw new IllegalStateException("strictSecurity requires to or allowedDepositAddresses");
+                }
+                if (value == null) {
+                    throw new IllegalStateException("strictSecurity requires value");
+                }
+                if (maxTxAgeSeconds == null) {
+                    maxTxAgeSeconds = ChainSecurityDefaults.maxTxAgeSeconds();
+                }
+            }
             return new ExpectedTransaction(this);
         }
     }

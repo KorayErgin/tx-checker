@@ -5,11 +5,16 @@ import com.txvalidator.model.AssetType;
 import com.txvalidator.model.Chain;
 import com.txvalidator.model.ConfirmationStatus;
 import com.txvalidator.model.NormalizedTransaction;
+import com.txvalidator.util.AddressFormat;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Parses Bitcoin Core / Dogecoin {@code getrawtransaction} (verbose) style responses.
+ * Custody mode selects/sums outputs matching deposit allowlist (never first-vout alone).
  */
 public final class UtxoNativeTxParser extends AbstractNativeTxParser {
 
@@ -40,7 +45,9 @@ public final class UtxoNativeTxParser extends AbstractNativeTxParser {
     }
 
     @Override
-    public NormalizedTransaction parse(JsonNode nativeJson) {
+    public NormalizedTransaction parse(JsonNode nativeJson, ParseContext context) {
+        ParseContext ctx = context != null ? context : ParseContext.empty();
+
         String txHash = firstNonNull(
                 textOrNull(nativeJson, "txid"),
                 textOrNull(nativeJson, "hash"),
@@ -49,23 +56,42 @@ public final class UtxoNativeTxParser extends AbstractNativeTxParser {
         if (txHash == null) {
             throw new IllegalArgumentException(chain + " response missing txid");
         }
-
-        String from = extractFrom(nativeJson.path("vin"));
-        String preferredTo = textOrNull(nativeJson, "_expectedTo");
-        VoutSelection toSelection = extractToAndValue(nativeJson.path("vout"), preferredTo);
-
-        long confirmations = nativeJson.path("confirmations").asLong(0L);
-        ConfirmationStatus status = ConfirmationStatus.fromConfirmations(confirmations, finalizedThreshold);
+        if (ctx.getExpectedTxHash() != null && !txHash.equalsIgnoreCase(ctx.getExpectedTxHash())) {
+            throw new IllegalArgumentException(chain + " txid mismatch: " + txHash);
+        }
 
         String network = readNetwork(nativeJson);
-        if (network == null) {
-            network = "mainnet";
+        if (ctx.isCustodyMode() && (network == null || network.isBlank())) {
+            throw new IllegalArgumentException(chain + " custody parse requires network/_network");
         }
+
+        String from = extractFrom(nativeJson.path("vin"));
+        // Custody: targets come only from policy. Never trust provider _expectedTo.
+        Set<String> targets = new LinkedHashSet<>(ctx.getDepositAllowlist());
+        if (ctx.getExpectedTo() != null) {
+            targets.add(ctx.getExpectedTo());
+        }
+        if (!ctx.isCustodyMode()) {
+            String preferredTo = textOrNull(nativeJson, "_expectedTo");
+            if (preferredTo != null) {
+                targets.add(preferredTo);
+            }
+        }
+
+        VoutSelection selection = extractToAndValue(nativeJson.path("vout"), targets, ctx.isCustodyMode());
+
+        long confirmations = nativeJson.path("confirmations").asLong(0L);
+        if (ctx.isCustodyMode() && confirmations == 0 && !isExplicitlyNonRbf(nativeJson)) {
+            // Bitcoin Core uses yes/no/unknown strings — missing/unknown/yes → reject 0-conf
+            throw new IllegalArgumentException(
+                    chain + " custody rejects unconfirmed tx (RBF yes/unknown/missing)");
+        }
+        ConfirmationStatus status = ConfirmationStatus.fromConfirmations(confirmations, finalizedThreshold);
 
         return NormalizedTransaction.builder(chain, txHash)
                 .from(from)
-                .to(toSelection.to)
-                .value(toSelection.value)
+                .to(selection.to)
+                .value(selection.value)
                 .assetSymbol(assetSymbol)
                 .assetType(AssetType.NATIVE)
                 .network(network)
@@ -77,7 +103,7 @@ public final class UtxoNativeTxParser extends AbstractNativeTxParser {
                 .build();
     }
 
-    private static String extractFrom(JsonNode vin) {
+    private String extractFrom(JsonNode vin) {
         if (!vin.isArray() || vin.isEmpty()) {
             return null;
         }
@@ -99,29 +125,84 @@ public final class UtxoNativeTxParser extends AbstractNativeTxParser {
         return null;
     }
 
-    private static VoutSelection extractToAndValue(JsonNode vout, String preferredTo) {
+    private VoutSelection extractToAndValue(JsonNode vout, Set<String> targets, boolean custodyMode) {
         if (!vout.isArray() || vout.isEmpty()) {
+            if (custodyMode) {
+                throw new IllegalArgumentException(chain + " custody parse requires vout");
+            }
             return new VoutSelection(null, BigDecimal.ZERO);
         }
 
-        if (preferredTo != null) {
+        if (!targets.isEmpty()) {
             BigDecimal sum = BigDecimal.ZERO;
+            String matchedTo = null;
+            String matchedKey = null;
             for (JsonNode output : vout) {
                 String address = extractVoutAddress(output);
-                if (preferredTo.equalsIgnoreCase(address)) {
-                    sum = sum.add(BigDecimal.valueOf(output.path("value").asDouble(0)));
+                if (address == null) {
+                    continue;
                 }
+                boolean policyMatch = false;
+                for (String target : targets) {
+                    if (AddressFormat.normalizeForCompare(chain, target)
+                            .equals(AddressFormat.normalizeForCompare(chain, address))) {
+                        policyMatch = true;
+                        break;
+                    }
+                }
+                if (!policyMatch) {
+                    continue;
+                }
+                String addressKey = AddressFormat.normalizeForCompare(chain, address);
+                if (matchedKey == null) {
+                    matchedTo = address;
+                    matchedKey = addressKey;
+                    sum = readAmount(output);
+                } else if (matchedKey.equals(addressKey)) {
+                    sum = sum.add(readAmount(output));
+                } else if (custodyMode) {
+                    throw new IllegalArgumentException(
+                            chain + " custody rejects tx with multiple allowlisted deposit destinations");
+                }
+                // Non-custody: keep first destination only (do not sum across addresses)
             }
-            if (sum.signum() > 0) {
-                return new VoutSelection(preferredTo, sum.stripTrailingZeros());
+            if (matchedTo != null) {
+                return new VoutSelection(matchedTo, sum.stripTrailingZeros());
+            }
+            if (custodyMode) {
+                throw new IllegalArgumentException(chain + " custody parse: no vout matched deposit allowlist");
             }
         }
 
+        if (custodyMode) {
+            throw new IllegalArgumentException(chain + " custody parse requires deposit allowlist or expectedTo");
+        }
+
         JsonNode first = vout.get(0);
-        return new VoutSelection(
-                extractVoutAddress(first),
-                BigDecimal.valueOf(first.path("value").asDouble(0)).stripTrailingZeros()
-        );
+        return new VoutSelection(extractVoutAddress(first), readAmount(first));
+    }
+
+    private static BigDecimal readAmount(JsonNode output) {
+        // Prefer integer satoshis when present
+        if (output.hasNonNull("valueSat")) {
+            return BigDecimal.valueOf(output.get("valueSat").asLong()).movePointLeft(8).stripTrailingZeros();
+        }
+        JsonNode value = output.get("value");
+        if (value == null || value.isNull()) {
+            return BigDecimal.ZERO;
+        }
+        if (value.isTextual()) {
+            return new BigDecimal(value.asText()).stripTrailingZeros();
+        }
+        if (value.isIntegralNumber()) {
+            // unusual; treat as whole coins
+            return BigDecimal.valueOf(value.asLong()).stripTrailingZeros();
+        }
+        if (value.isNumber()) {
+            // Last resort: decimal string from Jackson to reduce binary float error
+            return new BigDecimal(value.decimalValue().toPlainString()).stripTrailingZeros();
+        }
+        return BigDecimal.ZERO;
     }
 
     private static String extractVoutAddress(JsonNode output) {
@@ -135,6 +216,25 @@ public final class UtxoNativeTxParser extends AbstractNativeTxParser {
             return addresses.get(0).asText();
         }
         return null;
+    }
+
+    /**
+     * Bitcoin Core {@code bip125-replaceable}: {@code yes} / {@code no} / {@code unknown}.
+     * Only an explicit {@code no} (or boolean false) allows 0-conf in custody.
+     */
+    private static boolean isExplicitlyNonRbf(JsonNode nativeJson) {
+        JsonNode flag = nativeJson.get("bip125-replaceable");
+        if (flag == null || flag.isNull()) {
+            return false;
+        }
+        if (flag.isBoolean()) {
+            return !flag.asBoolean();
+        }
+        if (flag.isTextual()) {
+            String value = flag.asText().trim().toLowerCase(Locale.ROOT);
+            return "no".equals(value);
+        }
+        return false;
     }
 
     private static String firstNonNull(String... values) {

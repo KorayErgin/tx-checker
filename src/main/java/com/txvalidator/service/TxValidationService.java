@@ -14,6 +14,7 @@ import com.txvalidator.validator.TransactionFieldValidator;
 
 /**
  * Entry point: native JSON or live RPC fetch → normalize → validate.
+ * Settlement credit must use {@link #multiProvider()}{@code .validateAll} only.
  */
 public final class TxValidationService {
 
@@ -57,28 +58,82 @@ public final class TxValidationService {
     public NormalizedTransaction normalize(ExpectedTransaction expected, JsonNode nativeJson) {
         NativeTxParser parser = registry.require(expected.getChain());
         JsonNode payload = unwrapJsonRpcResult(nativeJson);
-        return parser.parse(payload);
+        return parser.parse(payload, com.txvalidator.parser.ParseContext.from(expected));
     }
 
-    /** Fetch via configured RPC and normalize. */
+    /** Fetch via configured RPC and normalize (debug). Not a settlement signal. */
     public NormalizedTransaction fetchAndNormalize(ExpectedTransaction expected) {
         requireFetchers();
         JsonNode nativeJson = fetchers.require(expected.getChain()).fetch(expected.getTxHash());
         return normalize(expected, nativeJson);
     }
 
+    /**
+     * Single-payload policy check for <b>non-custody</b> / unit exploration.
+     * Rejects {@code strictSecurity} policies — those require {@code multiProvider().validateAll}.
+     */
     public ValidationResult validate(ExpectedTransaction expected, String nativeJson) {
-        NormalizedTransaction actual = normalize(expected, nativeJson);
-        return validator.validate(expected, actual);
+        rejectStrictAsSettlement(expected);
+        return validateProviderPayload(expected, nativeJson);
     }
 
+    /**
+     * Single-payload policy check for <b>non-custody</b> / unit exploration.
+     */
     public ValidationResult validate(ExpectedTransaction expected, JsonNode nativeJson) {
+        rejectStrictAsSettlement(expected);
         NormalizedTransaction actual = normalize(expected, nativeJson);
         return validator.validate(expected, actual);
     }
 
-    /** Fetch via RPC then validate expected fields. */
+    /**
+     * Inspect a custody ({@code strictSecurity}) policy against one payload.
+     * Requires explicit {@link SettlementDebug} — never use the result to credit.
+     */
+    public ValidationResult validateForInspection(
+            ExpectedTransaction expected,
+            String nativeJson,
+            SettlementDebug acknowledgement
+    ) {
+        requireDebugAck(acknowledgement);
+        return validateProviderPayload(expected, nativeJson);
+    }
+
+    /**
+     * Package API for multi-provider consensus — not a public credit signal.
+     */
+    ValidationResult validateProviderPayload(ExpectedTransaction expected, String nativeJson) {
+        NormalizedTransaction actual = normalize(expected, nativeJson);
+        return validator.validate(expected, actual);
+    }
+
+    /**
+     * @deprecated Single-provider fetch is not custody-safe. Use {@link #multiProvider()}.
+     */
+    @Deprecated
     public ValidationResult fetchAndValidate(ExpectedTransaction expected) {
+        throw new UnsupportedOperationException(
+                "Single-provider fetchAndValidate is blocked for settlement. "
+                        + "Assemble ≥2 independent ProviderResponse payloads and call multiProvider().validateAll(...).");
+    }
+
+    /**
+     * Blocked without explicit {@link SettlementDebug} ack — prevents accidental credit on soft API.
+     */
+    public ValidationResult fetchAndValidateForDebug(ExpectedTransaction expected) {
+        throw new UnsupportedOperationException(
+                "fetchAndValidateForDebug requires SettlementDebug.ACKNOWLEDGE_NOT_FOR_CREDIT; "
+                        + "settlement credit must use multiProvider().validateAll(...).");
+    }
+
+    /**
+     * Debug-only single-provider validate after fetch. Never use the result to credit.
+     */
+    public ValidationResult fetchAndValidateForDebug(
+            ExpectedTransaction expected,
+            SettlementDebug acknowledgement
+    ) {
+        requireDebugAck(acknowledgement);
         NormalizedTransaction actual = fetchAndNormalize(expected);
         return validator.validate(expected, actual);
     }
@@ -88,7 +143,27 @@ public final class TxValidationService {
     }
 
     public MultiProviderValidationService multiProvider(int requiredPasses) {
-        return new MultiProviderValidationService(this, requiredPasses, new java.math.BigDecimal("0.00000001"));
+        return new MultiProviderValidationService(this, requiredPasses, java.math.BigDecimal.ZERO);
+    }
+
+    public MultiProviderValidationService multiProvider(com.txvalidator.audit.ProviderAuditLogger auditLogger) {
+        return new MultiProviderValidationService(
+                this, null, java.math.BigDecimal.ZERO, auditLogger);
+    }
+
+    private static void rejectStrictAsSettlement(ExpectedTransaction expected) {
+        if (expected != null && expected.isStrictSecurity()) {
+            throw new UnsupportedOperationException(
+                    "strictSecurity / securityDeposit policies cannot use validate(); "
+                            + "settlement requires multiProvider().validateAll(...), "
+                            + "inspection requires validateForInspection(..., SettlementDebug.ACKNOWLEDGE_NOT_FOR_CREDIT)");
+        }
+    }
+
+    private static void requireDebugAck(SettlementDebug acknowledgement) {
+        if (acknowledgement != SettlementDebug.ACKNOWLEDGE_NOT_FOR_CREDIT) {
+            throw new IllegalArgumentException("SettlementDebug acknowledgement required");
+        }
     }
 
     private void requireFetchers() {

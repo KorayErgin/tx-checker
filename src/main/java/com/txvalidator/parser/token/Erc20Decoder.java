@@ -4,10 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Decodes ERC-20 {@code transfer} / {@code transferFrom} calldata and Transfer logs.
+ * Custody path should prefer logs over calldata.
  */
 public final class Erc20Decoder {
 
@@ -34,37 +38,51 @@ public final class Erc20Decoder {
         if (TRANSFER_SELECTOR.equals(selector) && payload.length() >= 128) {
             String to = "0x" + payload.substring(24, 64);
             BigInteger amount = new BigInteger(payload.substring(64, 128), 16);
-            return new TokenTransfer(
-                    contractAddress,
-                    from,
-                    to,
-                    toHuman(amount, decimals),
-                    decimals
-            );
+            return new TokenTransfer(contractAddress, from, to, toHuman(amount, decimals), decimals, false);
         }
 
         if (TRANSFER_FROM_SELECTOR.equals(selector) && payload.length() >= 192) {
             String source = "0x" + payload.substring(24, 64);
             String to = "0x" + payload.substring(88, 128);
             BigInteger amount = new BigInteger(payload.substring(128, 192), 16);
-            return new TokenTransfer(
-                    contractAddress,
-                    source,
-                    to,
-                    toHuman(amount, decimals),
-                    decimals
-            );
+            return new TokenTransfer(contractAddress, source, to, toHuman(amount, decimals), decimals, false);
         }
         return null;
     }
 
     /**
-     * Prefers a Transfer log matching optional expected token / to address.
+     * Selects Transfer logs matching optional token / recipient filters.
+     * Same token+to legs are summed. Divergent token/to: throw when {@code failClosedOnDivergent}.
      */
-    public static TokenTransfer decodeFromLogs(JsonNode logs, String fallbackFrom, int decimals) {
+    public static TokenTransfer decodeFromLogs(
+            JsonNode logs,
+            String fallbackFrom,
+            int decimals,
+            String preferredToken,
+            Set<String> tokenAllowlist,
+            String preferredTo,
+            Set<String> depositAllowlist
+    ) {
+        return decodeFromLogs(
+                logs, fallbackFrom, decimals, preferredToken, tokenAllowlist,
+                preferredTo, depositAllowlist, false);
+    }
+
+    public static TokenTransfer decodeFromLogs(
+            JsonNode logs,
+            String fallbackFrom,
+            int decimals,
+            String preferredToken,
+            Set<String> tokenAllowlist,
+            String preferredTo,
+            Set<String> depositAllowlist,
+            boolean failClosedOnDivergent
+    ) {
         if (logs == null || !logs.isArray()) {
             return null;
         }
+
+        List<TokenTransfer> matches = new ArrayList<>();
         for (JsonNode log : logs) {
             JsonNode topics = log.path("topics");
             if (!topics.isArray() || topics.size() < 3) {
@@ -77,14 +95,73 @@ public final class Erc20Decoder {
             String from = topicToAddress(topics.get(1).asText());
             String to = topicToAddress(topics.get(2).asText());
             String data = log.path("data").asText("0x0");
-            BigInteger amount = new BigInteger(strip0x(data), 16);
+            BigInteger amount = new BigInteger(strip0x(data).isEmpty() ? "0" : strip0x(data), 16);
             String contract = text(log, "address");
             if (from == null) {
                 from = fallbackFrom;
             }
-            return new TokenTransfer(contract, from, to, toHuman(amount, decimals), decimals);
+
+            if (!tokenMatches(contract, preferredToken, tokenAllowlist)) {
+                continue;
+            }
+            if (!toMatches(to, preferredTo, depositAllowlist)) {
+                continue;
+            }
+            matches.add(new TokenTransfer(contract, from, to, toHuman(amount, decimals), decimals, true));
         }
-        return null;
+
+        if (matches.isEmpty()) {
+            return null;
+        }
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+
+        TokenTransfer first = matches.get(0);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (TokenTransfer m : matches) {
+            if (!eqAddr(m.tokenAddress(), first.tokenAddress()) || !eqAddr(m.to(), first.to())) {
+                if (failClosedOnDivergent) {
+                    throw new IllegalArgumentException(
+                            "ERC-20 custody rejects divergent Transfer logs (multiple token/to matches)");
+                }
+                // Non-custody: ignore divergent legs; keep first token+to only
+                return first;
+            }
+            sum = sum.add(m.value());
+        }
+        return new TokenTransfer(first.tokenAddress(), first.from(), first.to(), sum.stripTrailingZeros(), decimals, true);
+    }
+
+    public static TokenTransfer decodeFromLogs(JsonNode logs, String fallbackFrom, int decimals) {
+        return decodeFromLogs(logs, fallbackFrom, decimals, null, Set.of(), null, Set.of(), false);
+    }
+
+    private static boolean tokenMatches(String contract, String preferredToken, Set<String> allowlist) {
+        if (preferredToken != null && !eqAddr(preferredToken, contract)) {
+            return false;
+        }
+        if (allowlist != null && !allowlist.isEmpty()) {
+            return allowlist.stream().anyMatch(t -> eqAddr(t, contract));
+        }
+        return true;
+    }
+
+    private static boolean toMatches(String to, String preferredTo, Set<String> allowlist) {
+        if (preferredTo != null && !eqAddr(preferredTo, to)) {
+            return false;
+        }
+        if (allowlist != null && !allowlist.isEmpty()) {
+            return allowlist.stream().anyMatch(a -> eqAddr(a, to));
+        }
+        return true;
+    }
+
+    private static boolean eqAddr(String a, String b) {
+        if (a == null || b == null) {
+            return false;
+        }
+        return a.equalsIgnoreCase(b);
     }
 
     private static String topicToAddress(String topic) {
@@ -119,7 +196,8 @@ public final class Erc20Decoder {
             String from,
             String to,
             BigDecimal value,
-            int decimals
+            int decimals,
+            boolean fromLogs
     ) {
     }
 }
