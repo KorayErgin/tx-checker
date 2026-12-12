@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#138475" />
+    <title>Düşeş Pazar • Çarşı Meydanı</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Çarşı Meydanı"></canvas>
+    <div id="labels"></div>
+    <aside id="money" class="plate">
+      <span class="stat" id="wallet"></span>
+      <button id="bag" class="stat" title="Çanta (B)"></button>
+    </aside>
+    <nav>
+      <button id="clock" class="plate" title="Gün özeti"></button>
+      <button id="audio" class="plate circle"></button>
+      <button id="help" class="plate circle" aria-label="Nasıl oynanır?">?</button>
+    </nav>
+    <div id="goal"></div>
+    <div id="reticle"></div>
+    <div id="toast" role="status"></div>
+    <button id="interact" hidden></button>
+    <footer>
+      <span><kbd>WASD</kbd> Yürü</span>
+      <span id="mouse"></span>
+      <button id="action"><kbd>E</kbd> Etkileşim</button>
+      <button id="prices"><kbd>Tab</kbd> Fiyatlar</button>
+      <button id="inventory"><kbd>B</kbd> Çanta</button>
+    </footer>
+    <dialog></dialog>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
