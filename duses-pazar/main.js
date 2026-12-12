@@ -11,7 +11,10 @@ let game = newGame()
 let saving = true
 try {
   const saved = JSON.parse(localStorage.getItem(key))
-  if (saved?.bag?.length===goods.length && saved.offers?.length===3) game = saved
+  if (saved?.bag?.length===goods.length && Number.isInteger(saved.cash) &&
+      saved.offers?.length===3 && saved.offers.every(row=>
+        row.length===goods.length && row.every(offer=>Number.isInteger(offer.price) && offer.price>0)
+      )) game = saved
 } catch { saving = false }
 function save() {
   try { localStorage.setItem(key,JSON.stringify(game)) }

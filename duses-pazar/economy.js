@@ -27,7 +27,7 @@ export function nextDay(game) {
   game.minutes = game.daily = game.sales = 0
   game.offers = markets.slice(0,3).map((_, m) => goods.map(({value}, i) => {
     // Rotate the best source for each product, with a fresh quote every morning.
-    const tier = (m - i + game.day + 2) % 3
+    const tier = (m - (i % 3) + game.day + 2) % 3
     const price = Math.round(value * ([.52,.72,.88][tier] + Math.random() * .1))
     return {price, qty: 3 + Math.floor(Math.random() * 6)}
   }))

@@ -3,8 +3,8 @@
   --edge:#573323; --paper:#fff6dc; --teal:#11796b; --gold:#ffc641;
   --border:2.5px solid var(--edge);
   --depth:0 3px 0 #69432e,0 6px 12px #43241636,inset 0 2px 0 #fffefa;
-  --gap:clamp(14px,1.8vw,34px);
-  font-size:clamp(14px,1.24vw,21px);
+  --gap:clamp(10px,min(1.8vw,2.8vh),34px);
+  font-size:clamp(13px,min(1.24vw,1.96vh),21px);
 }
 *{box-sizing:border-box}
 body{margin:0;background:#88d6ff;overflow:hidden;user-select:none}
@@ -18,7 +18,7 @@ svg{display:block;width:1.7rem;height:1.7rem;flex-shrink:0}
 [hidden]{display:none!important}
 #view{width:100vw;height:100vh;display:block;cursor:grab}
 #view:active{cursor:grabbing}
-.plate,.sign,.panel{
+.plate,.sign{
   border:var(--border);background:var(--paper);border-radius:1rem;
   box-shadow:var(--depth);display:flex;align-items:center;justify-content:center;
   font-weight:1000
@@ -69,7 +69,7 @@ nav{right:var(--gap);gap:.74rem}
 footer,#toast,#interact{left:50%;translate:-50%;white-space:nowrap}
 footer{bottom:var(--gap);gap:1.44rem;font-size:.91rem;padding:.75rem 1.2rem}
 footer>*{gap:.45rem}
-footer button:hover:not(:disabled),#interact:hover:not(:disabled){translate:-0px -1px;color:#ffda79}
+footer button:hover:not(:disabled),#interact:hover:not(:disabled){color:#ffda79}
 footer svg{width:1.48rem;height:1.48rem}
 kbd{
   display:inline-grid;place-items:center;background:#fff6df;color:#45322b;
